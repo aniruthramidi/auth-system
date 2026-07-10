@@ -16,7 +16,34 @@ const updateProfile = catchAsync(async (req, res) => {
   });
 });
 
+const getUsers = catchAsync(async (req, res) => {
+  const users = await userService.queryUsers();
+  res.status(200).send({
+    success: true,
+    users,
+  });
+});
+
+const createUser = catchAsync(async (req, res) => {
+  const user = await userService.createUser(req.body);
+  res.status(201).send({
+    success: true,
+    user,
+  });
+});
+
+const deleteUser = catchAsync(async (req, res) => {
+  await userService.deleteUserById(req.params.userId);
+  res.status(200).send({
+    success: true,
+    message: 'User deleted successfully',
+  });
+});
+
 export default {
   getProfile,
   updateProfile,
+  getUsers,
+  createUser,
+  deleteUser,
 };

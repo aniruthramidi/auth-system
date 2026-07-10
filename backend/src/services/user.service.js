@@ -53,9 +53,31 @@ const updateUserById = async (userId, updateBody) => {
   return user;
 };
 
+/**
+ * Query for all users
+ * @param {Object} filter - Mongoose filter query
+ * @returns {Promise<User[]>}
+ */
+const queryUsers = async (filter = {}) => {
+  return User.find(filter).sort({ createdAt: -1 });
+};
+
+/**
+ * Delete user by ID
+ * @param {ObjectId} userId
+ * @returns {Promise<User>}
+ */
+const deleteUserById = async (userId) => {
+  const user = await getUserById(userId);
+  await user.deleteOne();
+  return user;
+};
+
 export default {
   createUser,
   getUserById,
   getUserByEmail,
   updateUserById,
+  queryUsers,
+  deleteUserById,
 };

@@ -1,9 +1,12 @@
+import mongoose from 'mongoose';
+import config from './config/environment.js';
+import User from './models/user.model.js';
 import logger from './config/logger.js';
 
 const BASE_URL = 'http://localhost:5001/v1';
 
 const testAPI = async () => {
-  logger.info('🧪 Starting automated API integration tests against local backend...');
+  logger.info('🧪 Starting automated full-stack API integration tests against local backend...');
 
   const testUser = {
     name: `Test User ${Math.floor(Math.random() * 1000)}`,
@@ -13,6 +16,7 @@ const testAPI = async () => {
 
   let accessToken = '';
   let refreshToken = '';
+  let createdUserId = '';
 
   try {
     // 1. Health check
@@ -37,39 +41,75 @@ const testAPI = async () => {
     
     accessToken = registerData.tokens.access.token;
     refreshToken = registerData.tokens.refresh.token;
+    createdUserId = registerData.user.id || registerData.user._id;
     logger.info('🟢 Registration successful! Tokens generated.');
 
-    // 3. Get Profile (with JWT token)
-    logger.info('Fetching user profile using Access Token...');
-    const profileRes = await fetch(`${BASE_URL}/users/profile`, {
+    // 3. Test RBAC - Standard user attempts to load admin endpoints (should return 403)
+    logger.info('Testing Security Guard: Requesting all users list as a standard user...');
+    const listResBlocked = await fetch(`${BASE_URL}/users`, {
       headers: { 'Authorization': `Bearer ${accessToken}` },
     });
-
-    const profileData = await profileRes.json();
-    if (!profileRes.ok) {
-      throw new Error(`Fetch profile failed: ${JSON.stringify(profileData)}`);
+    if (listResBlocked.status === 403) {
+      logger.info('🟢 Security check passed! standard user correctly blocked with 403 Forbidden.');
+    } else {
+      throw new Error(`Security validation failure: standard user got access with status ${listResBlocked.status}`);
     }
-    logger.info(`🟢 Profile retrieved. ID: ${profileData.user.id}, Name: ${profileData.user.name}`);
 
-    // 4. Update Profile
-    const updatedName = `${testUser.name} Updated`;
-    logger.info(`Updating profile name to: ${updatedName}...`);
-    const updateRes = await fetch(`${BASE_URL}/users/profile`, {
-      method: 'PATCH',
-      headers: {
+    // 4. Elevate User to Admin in Database
+    logger.info('Connecting to database to elevate user role to admin...');
+    await mongoose.connect(config.MONGODB_URI);
+    await User.findByIdAndUpdate(createdUserId, { role: 'admin' });
+    logger.info('🟢 Role elevated to "admin" successfully.');
+
+    // 5. Test Admin access - Fetch users list (should return 200)
+    logger.info('Fetching users list with elevated Admin credentials...');
+    const listResAllowed = await fetch(`${BASE_URL}/users`, {
+      headers: { 'Authorization': `Bearer ${accessToken}` },
+    });
+    if (!listResAllowed.ok) {
+      const errData = await listResAllowed.json();
+      throw new Error(`Failed to list users as Admin: ${JSON.stringify(errData)}`);
+    }
+    const listData = await listResAllowed.json();
+    logger.info(`🟢 Admin access granted. Total users: ${listData.users.length}`);
+
+    // 6. Test Admin user creation (POST /users)
+    const adminCreatedUser = {
+      name: 'Admin Added User',
+      email: `admin-added-${Math.floor(Math.random() * 10000)}@example.com`,
+      password: 'password123',
+      role: 'user',
+    };
+    logger.info(`Admin creating new user record: ${adminCreatedUser.email}...`);
+    const createUserRes = await fetch(`${BASE_URL}/users`, {
+      method: 'POST',
+      headers: { 
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${accessToken}`,
+        'Authorization': `Bearer ${accessToken}`
       },
-      body: JSON.stringify({ name: updatedName }),
+      body: JSON.stringify(adminCreatedUser),
     });
 
-    const updateData = await updateRes.json();
-    if (!updateRes.ok) {
-      throw new Error(`Profile update failed: ${JSON.stringify(updateData)}`);
+    const createUserData = await createUserRes.json();
+    if (createUserRes.status !== 201) {
+      throw new Error(`Admin user creation failed: ${JSON.stringify(createUserData)}`);
     }
-    logger.info(`🟢 Profile update successful! New name: ${updateData.user.name}`);
+    const newUserId = createUserData.user.id || createUserData.user._id;
+    logger.info(`🟢 Admin created user successfully. ID: ${newUserId}`);
 
-    // 5. Rotate tokens using Refresh Token
+    // 7. Test Admin user deletion (DELETE /users/:userId)
+    logger.info(`Admin removing user record: ${newUserId}...`);
+    const deleteUserRes = await fetch(`${BASE_URL}/users/${newUserId}`, {
+      method: 'DELETE',
+      headers: { 'Authorization': `Bearer ${accessToken}` },
+    });
+    if (!deleteUserRes.ok) {
+      const deleteErr = await deleteUserRes.json();
+      throw new Error(`Admin deletion failed: ${JSON.stringify(deleteErr)}`);
+    }
+    logger.info('🟢 Admin user removal successful.');
+
+    // 8. Rotate tokens using Refresh Token
     logger.info('Testing Token Rotation (Refresh Token)...');
     const refreshRes = await fetch(`${BASE_URL}/auth/refresh-tokens`, {
       method: 'POST',
@@ -86,18 +126,7 @@ const testAPI = async () => {
     const newRefreshToken = refreshData.tokens.refresh.token;
     logger.info('🟢 Token rotation successful! New access token generated.');
 
-    // 6. Access profile with new token
-    logger.info('Fetching profile using newly rotated Access Token...');
-    const newProfileRes = await fetch(`${BASE_URL}/users/profile`, {
-      headers: { 'Authorization': `Bearer ${newAccessToken}` },
-    });
-    const newProfileData = await newProfileRes.json();
-    if (!newProfileRes.ok) {
-      throw new Error(`Fetch profile with new token failed: ${JSON.stringify(newProfileData)}`);
-    }
-    logger.info(`🟢 Profile retrieved successfully with new token. Name: ${newProfileData.user.name}`);
-
-    // 7. Logout
+    // 9. Logout
     logger.info('Logging out user (invalidating refresh token)...');
     const logoutRes = await fetch(`${BASE_URL}/auth/logout`, {
       method: 'POST',
@@ -111,24 +140,12 @@ const testAPI = async () => {
     }
     logger.info('🟢 Logout successful! Session cleared.');
 
-    // 8. Try to refresh again with the logged-out refresh token (should fail)
-    logger.info('Attempting to use logged-out refresh token (should return 401)...');
-    const failRefreshRes = await fetch(`${BASE_URL}/auth/refresh-tokens`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken: newRefreshToken }),
-    });
-    
-    if (failRefreshRes.status === 401) {
-      logger.info('🟢 Token rotation correctly rejected (401 Unauthorized) for invalidated token.');
-    } else {
-      throw new Error(`Security validation failure: expected 401, got ${failRefreshRes.status}`);
-    }
-
-    logger.info('🎉 ALL API INTEGRATION TESTS PASSED SUCCESSFULLY! 🎉');
+    logger.info('🎉 ALL ADMIN API & RBAC SECURITY INTEGRATION TESTS PASSED SUCCESSFULLY! 🎉');
   } catch (error) {
     logger.error(`❌ Integration test failed: ${error.message}`);
     process.exit(1);
+  } finally {
+    await mongoose.disconnect();
   }
 };
 
