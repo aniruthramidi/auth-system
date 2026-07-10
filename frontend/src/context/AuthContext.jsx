@@ -49,7 +49,7 @@ export const AuthProvider = ({ children }) => {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch('https://backend-iota-six-59.vercel.app/v1/auth/login', {
+      const response = await fetch('http://localhost:5001/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
@@ -75,7 +75,7 @@ export const AuthProvider = ({ children }) => {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch('https://backend-iota-six-59.vercel.app/v1/auth/register', {
+      const response = await fetch('http://localhost:5001/v1/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, password }),
@@ -102,7 +102,7 @@ export const AuthProvider = ({ children }) => {
     const tokens = getTokens();
     if (tokens?.refresh?.token) {
       try {
-        await fetch('https://backend-iota-six-59.vercel.app/v1/auth/logout', {
+        await fetch('http://localhost:5001/v1/auth/logout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken: tokens.refresh.token }),

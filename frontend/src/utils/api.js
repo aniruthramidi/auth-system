@@ -1,19 +1,35 @@
-const API_URL = 'https://backend-iota-six-59.vercel.app/v1';
+const API_URL = 'http://localhost:5001/v1';
 
-// Helper to get tokens from local storage
+// Helper to get tokens from local storage safely
 export const getTokens = () => {
-  const tokens = localStorage.getItem('auth_tokens');
-  return tokens ? JSON.parse(tokens) : null;
+  try {
+    const tokens = localStorage.getItem('auth_tokens');
+    return tokens ? JSON.parse(tokens) : null;
+  } catch (err) {
+    console.error('Error reading auth tokens from localStorage:', err);
+    try {
+      localStorage.removeItem('auth_tokens');
+    } catch (e) {}
+    return null;
+  }
 };
 
-// Helper to save tokens
+// Helper to save tokens safely
 export const setTokens = (tokens) => {
-  localStorage.setItem('auth_tokens', JSON.stringify(tokens));
+  try {
+    localStorage.setItem('auth_tokens', JSON.stringify(tokens));
+  } catch (err) {
+    console.error('Error saving auth tokens to localStorage:', err);
+  }
 };
 
-// Helper to clear tokens
+// Helper to clear tokens safely
 export const clearTokens = () => {
-  localStorage.removeItem('auth_tokens');
+  try {
+    localStorage.removeItem('auth_tokens');
+  } catch (err) {
+    console.error('Error clearing auth tokens from localStorage:', err);
+  }
 };
 
 let isRefreshing = false;
